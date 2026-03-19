@@ -1,0 +1,51 @@
+services:
+
+  mcp-server:
+    build:
+      context: ./mcp-server
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      SHARED_DIR: /shared
+      MCP_PORT: "8001"
+    volumes:
+      - shared_files:/shared
+    ports:
+      - "8001:8001"          # expose for local debugging; not required in production
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      interval: 10s
+      timeout: 5s
+      start_period: 5s
+      retries: 3
+
+  agent:
+    build:
+      context: ./agent
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      SHARED_DIR: /shared
+      AGENT_PORT: "8000"
+      MCP_SERVER_URL: http://mcp-server:8001
+      # Vertex AI settings (read from .env)
+      GOOGLE_GENAI_USE_VERTEXAI: "${GOOGLE_GENAI_USE_VERTEXAI}"
+      GOOGLE_CLOUD_PROJECT: "${GOOGLE_CLOUD_PROJECT}"
+      GOOGLE_CLOUD_LOCATION: "${GOOGLE_CLOUD_LOCATION}"
+      # Points the SDK to the key file mounted below
+      GOOGLE_APPLICATION_CREDENTIALS: /secrets/service-account-key.json
+    volumes:
+      - shared_files:/shared
+      # Option A — service account key file (set GOOGLE_APPLICATION_CREDENTIALS_HOST_PATH in .env)
+      - "${GOOGLE_APPLICATION_CREDENTIALS_HOST_PATH}:/secrets/service-account-key.json:ro"
+      # Option B — Application Default Credentials; comment out Option A above and uncomment below:
+      # - "${HOME}/.config/gcloud/application_default_credentials.json:/secrets/service-account-key.json:ro"
+    ports:
+      - "8000:8000"
+    depends_on:
+      mcp-server:
+        condition: service_healthy
+
+volumes:
+  shared_files:
+    driver: local
